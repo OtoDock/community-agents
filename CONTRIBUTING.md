@@ -339,11 +339,13 @@ Anything in this folder is copied recursively to the new agent's `config/context
 1. Slug + folder name match.
 2. `version` matches between manifest and (if shipped) any change-history.
 3. Every MCP in `mcps.json` uses the **canonical name**: the `manifest.json::name` field, not the folder name. It exists in [OtoDock/community-mcps](https://github.com/OtoDock/community-mcps) OR is a platform-bundled custom MCP (see "Bundled custom MCPs available to every template" above). See the "MCP name vs folder name" gotcha above.
-4. Run `python3 scripts/generate-registry.py` and commit the regenerated `registry.json`. It carries each app's and check's signature, which is what an installer consents to.
+4. Run `python3 scripts/generate-registry.py --validate` to check your template. Leave `registry.json` out of the PR: a publish writes it. The registry carries each app's and check's signature, which is what an installer consents to.
 5. README explains what the agent does, what setup is needed, who would use it.
 6. A template that ships `apps/`, `user-apps/` or `checks/` was tried on a 1.7 platform. It was installed from a local catalog, the apps approved and opened, and a second member attached and given their copy.
 
-The CI workflow runs `generate-registry.py --check` on every PR and rejects stale registries.
+The CI workflow runs `generate-registry.py --validate` on every PR and fails one that changes `registry.json`.
+
+We apply an accepted pull request to the catalog ourselves and publish it, and then close the pull request. It is never merged here. A publish writes `registry.json` and signs it. From OtoDock 2.1, an install checks that signature.
 
 CI also runs the writing check, the job `prose`. It reads the files that `.prose.json` lists: every README and the descriptions a person sees. The rules are in [WRITING.md](https://github.com/OtoDock/oto-dock/blob/main/WRITING.md) of OtoDock/oto-dock. To run it before you push:
 

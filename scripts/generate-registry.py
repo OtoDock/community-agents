@@ -8,6 +8,15 @@ endpoint serves.
 Usage:
     python3 scripts/generate-registry.py             # write registry.json
     python3 scripts/generate-registry.py --check     # fail if stale
+    python3 scripts/generate-registry.py --validate  # check every template,
+                                                     # write and compare nothing
+    python3 scripts/generate-registry.py --ci EVENT --repository OWNER/NAME [--against REV]
+                                                     # the rule of validate.yml
+
+A publish signs the public catalog's registry.json: it adds ``catalog``,
+``sequence`` and ``signature`` at the top and ``files_sha256`` to each
+template and app entry. The generator never writes them and ``--check``
+compares without them.
 """
 
 from __future__ import annotations
@@ -372,29 +381,117 @@ def build_registry() -> dict:
     }
 
 
+# What a publish adds to registry.json and the generator never writes.
+SIGNED_KEYS = ("catalog", "sequence", "signature")
+FILES_KEY = "files_sha256"
+CATALOG = "agents"
+PUBLIC_REPO = "OtoDock/community-agents"
+
+
+def _unsigned(doc: dict) -> dict:
+    """The list without what a publish adds, and without `updated_at`."""
+    out = {k: v for k, v in doc.items() if k not in SIGNED_KEYS and k != "updated_at"}
+    for key, value in out.items():
+        if isinstance(value, list):
+            out[key] = [{k: v for k, v in e.items() if k != FILES_KEY} if isinstance(e, dict) else e
+                        for e in value]
+    return out
+
+
+def _bytes_at(rev: str):
+    import subprocess
+    out = subprocess.run(["git", "-C", str(REPO_ROOT), "show", f"{rev}:registry.json"], capture_output=True)
+    return out.stdout if out.returncode == 0 else None
+
+
+def _resolves(rev: str):
+    import subprocess
+    out = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "-q", "--verify", f"{rev}^{{commit}}"],
+                         capture_output=True)
+    return out.returncode == 0
+
+
+def _signed_problem(doc: dict, base):
+    """Why a list pushed to the public catalog is not one a publish wrote:
+    its catalog, a number above its base's, a signature of two strings."""
+    if doc.get("catalog") != CATALOG:
+        return f"`catalog` is not {CATALOG!r}"
+    sequence = doc.get("sequence")
+    if type(sequence) is not int or sequence < 1:
+        return "`sequence` is not a whole number of 1 or more"
+    before = (base or {}).get("sequence")
+    if type(before) is int and sequence <= before:
+        return f"`sequence` {sequence} is not above the base's {before}"
+    signature = doc.get("signature")
+    if not (isinstance(signature, dict) and set(signature) == {"key_id", "ed25519"}
+            and all(isinstance(v, str) for v in signature.values())):
+        return "`signature` is not an object of two strings"
+    return None
+
+
+def _stale(registry: dict):
+    if not REGISTRY_PATH.is_file():
+        return "registry.json missing"
+    existing = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    if _unsigned(existing) != _unsigned(registry):
+        return "registry.json is stale — run scripts/generate-registry.py"
+    return None
+
+
+def _public_ci(event: str, against, registry: dict) -> int:
+    """In the public catalog a publish writes registry.json: a pull request
+    leaves it as its base had it, and a push to main keeps its signature."""
+    current = REGISTRY_PATH.read_bytes() if REGISTRY_PATH.is_file() else None
+    if event == "pull_request":
+        if not against or not _resolves(against):
+            print("The pull request's base could not be read, so registry.json cannot be compared with it.",
+                  file=sys.stderr)
+            return 1
+        if _bytes_at(against) != current:
+            print("registry.json is written by a publish. Leave it out of the pull request.", file=sys.stderr)
+            return 1
+        print(f"every entry is valid ({len(registry['agents'])} agents); registry.json is left to the publish")
+        return 0
+    stale = _stale(registry)
+    if stale:
+        print(stale, file=sys.stderr)
+        return 1
+    base_bytes = _bytes_at(against) if against else None
+    try:
+        base = json.loads(base_bytes) if base_bytes else None
+    except ValueError:
+        base = None
+    problem = _signed_problem(json.loads(current or b"{}"), base)
+    if problem:
+        print(f"This list has no signature. Only a publish changes registry.json ({problem}).", file=sys.stderr)
+        return 1
+    print("registry.json is current and signed")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--check", action="store_true",
         help="Fail with exit code 1 if registry.json is stale",
     )
+    parser.add_argument("--validate", action="store_true", help="Check every template; write and compare nothing.")
+    parser.add_argument("--ci", metavar="EVENT", help="The rule of validate.yml for a GitHub event.")
+    parser.add_argument("--repository", metavar="OWNER/NAME", help="With --ci: the repository it runs in.")
+    parser.add_argument("--against", metavar="REV", help="With --ci: the base revision.")
     args = parser.parse_args()
 
     registry = build_registry()
 
-    if args.check:
-        if not REGISTRY_PATH.is_file():
-            print("registry.json missing", file=sys.stderr)
-            return 1
-        current = _read_json(REGISTRY_PATH)
-        # Drop the timestamp before comparing — it ticks every run.
-        current_no_ts = {k: v for k, v in current.items() if k != "updated_at"}
-        new_no_ts = {k: v for k, v in registry.items() if k != "updated_at"}
-        if current_no_ts != new_no_ts:
-            print(
-                "registry.json is stale — run scripts/generate-registry.py",
-                file=sys.stderr,
-            )
+    if args.ci and args.repository == PUBLIC_REPO:
+        return _public_ci(args.ci, args.against, registry)
+    if args.validate:
+        print(f"every template is valid ({len(registry['agents'])} agents)")
+        return 0
+    if args.check or args.ci:
+        stale = _stale(registry)
+        if stale:
+            print(stale, file=sys.stderr)
             return 1
         return 0
 
