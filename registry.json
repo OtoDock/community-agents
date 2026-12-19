@@ -201,10 +201,10 @@
   "catalog": "agents",
   "platform_min_version": "0.4.0",
   "registry_version": "1",
-  "sequence": 2,
+  "sequence": 3,
   "signature": {
-    "ed25519": "6x8vNM9qH9m6XYe9xtytlkSt8RgXPEy3Gwsb_SonWm-5FqiHKrr97frRCG7VK68wc-DeZB0XfmxX101L1ukQDw",
+    "ed25519": "imPQ82Gp22cVye-T3vGoaX18fAp8oV9R_f6dmI5YqnXBdzqsqiF0ro_Q9DgESUf70nLhRUbJNMcHXacQd0q4Aw",
     "key_id": "a1a010f0d9aa64fe"
   },
-  "updated_at": "2026-12-19T18:08:59Z"
+  "updated_at": "2026-12-19T20:01:25Z"
 }

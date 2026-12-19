@@ -7,8 +7,6 @@ name: Validate templates
 # the release, so the two values move together after every publish, and the
 # platform's release gate reports a pin that lags). Every department set
 # (<slug>/department.json) passes mcps/department.schema.json the same way.
-# This file lives in the PREP repo and is synced to the public catalog by
-# dev/publish-catalog.sh.
 
 on:
   push:

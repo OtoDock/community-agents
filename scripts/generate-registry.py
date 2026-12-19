@@ -62,7 +62,7 @@ NAMED_SINCE = "2.1.0"
 MAX_APPS = 4
 MAX_CHECKS = 8
 NEVER_IN_AN_APP = ("node_modules", "data")
-# The platform's app_sandbox.SERVER_ENTRIES (the prep gate proves the two
+# The platform's app_sandbox.SERVER_ENTRIES (the maintainers' gate proves the two
 # agree): an app whose folder holds one runs a server, which the install
 # dialog says.
 SERVER_ENTRIES = ("server/index.ts", "server/index.js")
@@ -100,7 +100,7 @@ def _release_regex(schema: dict) -> re.Pattern:
 
 # ---------------------------------------------------------------------------
 # Signatures — must stay byte-identical to the platform's
-# proxy/storage/agents/template_sig.py (the prep gate proves it against the
+# proxy/storage/agents/template_sig.py (the maintainers' gate proves it against the
 # platform's loader): the install dialog consents to what this file says
 # an app or a check is, and the installer approves the tarball's copy only
 # when the two agree.
