@@ -27,7 +27,13 @@ the agent's home from the first minute.
 <!-- catalog:start -->
 | Template | Version | What it is |
 |----------|---------|------------|
-| [personal-assistant](./personal-assistant/) | 3.1.2 | Your everyday assistant, ready out of the box |
+| [personal-assistant](./personal-assistant/) | 3.2.0 | Your everyday assistant, ready out of the box |
+
+Apps on their own, added to an agent on OtoDock 2.1 and later:
+
+| App | Version | Copies | What it is |
+|-----|---------|--------|------------|
+| [home-page](./apps/home-page/) | 1.1.0 | One for each member | A page of your own, with the weather for your city on top |
 <!-- catalog:end -->
 
 ## Adding a new template

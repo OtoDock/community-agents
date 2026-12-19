@@ -1,0 +1,15 @@
+{
+  "slug": "home-page",
+  "version": "1.1.0",
+  "kind": "user",
+  "summary": "A page of your own, with the weather for your city and your to-do list.",
+  "category": "productivity",
+  "tags": [
+    "home",
+    "weather",
+    "to-do"
+  ],
+  "author": "OtoDock",
+  "license": "Apache-2.0",
+  "description": "A page of your own, with the weather for your city on top.\nYour to-do list sits below it.\nAsk the agent to change the city or the list.\nEach person has their own page and their own list."
+}

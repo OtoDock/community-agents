@@ -1,0 +1,11 @@
+{
+  "required": [
+    {
+      "name": "home-page",
+      "version": "1.1.0",
+      "sig": "d41bf1f1be5fb2810be4787fd420a65b0bd36b67be024a0d5e479cc97eccee22",
+      "kind": "user",
+      "slug": "home"
+    }
+  ]
+}

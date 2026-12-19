@@ -1,8 +1,7 @@
-// Home — the Personal Assistant's personal page: the weather for one city
-// and one to-do list, kept in this app's own database. The platform deploys
-// one copy per member, so there is one owner: they write from the page, the
-// assistant writes from a chat (basis "agent"), anyone else the platform
-// lets in reads.
+// Home — a personal page: the weather for one city and one to-do list, kept
+// in this app's own database. The platform deploys one copy per member, so
+// there is one owner: they write from the page, the agent writes from a chat
+// (basis "agent"), anyone else the platform lets in reads.
 
 import { Database } from "bun:sqlite";
 

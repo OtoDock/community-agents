@@ -1,9 +1,21 @@
 #!/usr/bin/env python3
 """Generate registry.json for OtoDock/community-agents.
 
-Walks every ``<slug>/agent.json``, validates the manifest fields, and
-emits a top-level ``registry.json`` summary that the platform's catalog
-endpoint serves.
+Walks every ``<slug>/agent.json`` and every app entry ``apps/<slug>/``,
+validates the manifest fields, and emits a top-level ``registry.json``
+summary that the platform's catalog endpoint serves.
+
+An app entry needs the platform's template schema that describes entries
+(``$defs/appEntry``, OtoDock 2.1): pass it with ``--schema FILE`` or
+``OTODOCK_TEMPLATE_SCHEMA``. Without one, or with an older one, a catalog
+that holds an entry is refused, so no entry is published before a platform
+can read it. An entry's version and a template's pin of it follow that
+schema's one release pattern.
+
+A template names entries in ``apps.json``, each pinned by version,
+signature and kind. The pin must be the entry's current release, the
+template's ``platform_min_version`` at least 2.1.0 and each named entry's
+own, and from 2.1.0 a template carries no app folder of its own.
 
 Usage:
     python3 scripts/generate-registry.py             # write registry.json
@@ -39,6 +51,14 @@ HEX_COLOR_REGEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 APP_SLUG_REGEX = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 CHECK_NAME_REGEX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 APP_FOLDERS = (("apps", "agent"), ("user-apps", "user"))
+# The catalog's folder of app entries: no template may take its name.
+ENTRIES_DIR = "apps"
+ENTRY_KINDS = ("agent", "user")
+NEEDS_ENTRY_SCHEMA = "App entries need the 2.1 schema."
+SIG_REGEX = re.compile(r"^[0-9a-f]{64}$")
+# The first release that reads apps.json: a template that names apps needs
+# it, and from it a template carries none.
+NAMED_SINCE = "2.1.0"
 MAX_APPS = 4
 MAX_CHECKS = 8
 NEVER_IN_AN_APP = ("node_modules", "data")
@@ -46,15 +66,36 @@ NEVER_IN_AN_APP = ("node_modules", "data")
 # agree): an app whose folder holds one runs a server, which the install
 # dialog says.
 SERVER_ENTRIES = ("server/index.ts", "server/index.js")
+# The guide an app brings for the agent (platform 2.1+): a file of its folder,
+# so inside the signed tree, whose text the registry carries beside the app.
+GUIDE_FILE = "GUIDE.md"
+GUIDE_MAX_BYTES = 4096
 # What an installer's consent may never cover on a copy seeded for someone
-# else (each member approves such a copy on their own card).
+# else (each member approves such a copy on their own card): the calls to
+# other apps made in the owner's name among them.
 OWNER_ACTION_TYPES = {"mcp_tool", "fire_task"}
 OWNER_METHODS = {"files.write"}
-OWNER_BLOCKS = ("handlers", "steps", "inbound", "secrets")
+OWNER_BLOCKS = ("handlers", "steps", "inbound", "secrets", "bindings")
 
 
 def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _version_key(version: str) -> tuple[int, int, int]:
+    """``2.1.0`` as ``(2, 1, 0)``; anything else sorts as 0.0.0."""
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)", str(version or ""))
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else (0, 0, 0)
+
+
+def _release_regex(schema: dict) -> re.Pattern:
+    """The schema's one release pattern (an entry's ``version``), which a
+    template's pin of the entry follows too."""
+    try:
+        pattern = schema["$defs"]["appEntryJson"]["properties"]["version"]["pattern"]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(NEEDS_ENTRY_SCHEMA) from exc
+    return re.compile(pattern)
 
 
 # ---------------------------------------------------------------------------
@@ -148,35 +189,205 @@ def _summarize_apps(slug_dir: Path) -> list[dict]:
             if d.name in seen:
                 raise ValueError(f"{label}: the slug is used by another app of this template")
             seen.add(d.name)
-            app_json = _read_json(d / "app.json")
-            if not isinstance(app_json, dict):
-                raise ValueError(f"{label}/app.json must be an object")
-            blueprint = None
-            if (d / "blueprint.json").is_file():
-                blueprint = _read_json(d / "blueprint.json")
-                if not isinstance(blueprint, dict):
-                    raise ValueError(f"{label}/blueprint.json must be an object")
-            files = _app_files(d, label)
-            if not any(rel == "client/index.html" for rel, _ in files):
-                raise ValueError(f"{label}: client/index.html is missing")
-            tree = _tree_sha(files)
-            req = app_json.get("requires") or {}
-            out.append({
-                "slug": d.name,
-                "title": str(app_json.get("title") or "").strip()[:80],
-                "visibility": visibility,
-                "app_json": app_json,
-                "blueprint_json": blueprint or None,
-                "tree_sha": tree,
-                "sig": _template_app_sig(app_json, blueprint or None, tree),
-                "owner_approval": visibility == "user" and _needs_owner(app_json),
-                "has_server": any(rel in SERVER_ENTRIES for rel, _ in files),
-                "requires_mcps": [str(n) for n in (req.get("mcps") or []) if isinstance(n, str)]
-                if isinstance(req, dict) else [],
-            })
+            out.append({"slug": d.name, **_summarize_app_folder(d, label, visibility, owner=slug_dir.name,
+                                                                 name=d.name)})
             if len(out) > MAX_APPS:
                 raise ValueError(f"{slug_dir.name}: at most {MAX_APPS} apps per template")
     return out
+
+
+def _guide(d: Path, owner: str, name: str) -> str | None:
+    """The text of an app's ``GUIDE.md``, the guide it brings for the agent;
+    None when it has none. At most 4 KB of UTF-8."""
+    path = d / GUIDE_FILE
+    if not path.is_file():
+        return None
+    with path.open("rb") as fh:
+        data = fh.read(GUIDE_MAX_BYTES + 1)
+    if len(data) > GUIDE_MAX_BYTES:
+        raise ValueError(f"{owner}: The guide of app {name} is larger than 4 KB.")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError(f"{owner}: The guide of app {name} is not plain text.") from None
+
+
+def _summarize_app_folder(d: Path, label: str, visibility: str, *, owner: str, name: str) -> dict:
+    """One app folder (a template's ``apps/<slug>/``, or an entry's ``app/``):
+    the documents the install dialog renders and the signature it consents to,
+    and the app's guide when it has one. ``owner`` and ``name`` say whose app
+    it is in a refusal."""
+    app_json = _read_json(d / "app.json")
+    if not isinstance(app_json, dict):
+        raise ValueError(f"{label}/app.json must be an object")
+    blueprint = None
+    if (d / "blueprint.json").is_file():
+        blueprint = _read_json(d / "blueprint.json")
+        if not isinstance(blueprint, dict):
+            raise ValueError(f"{label}/blueprint.json must be an object")
+    files = _app_files(d, label)
+    if not any(rel == "client/index.html" for rel, _ in files):
+        raise ValueError(f"{label}: client/index.html is missing")
+    tree = _tree_sha(files)
+    guide = _guide(d, owner, name)
+    req = app_json.get("requires") or {}
+    return ({"guide": guide} if guide is not None else {}) | {
+        "title": str(app_json.get("title") or "").strip()[:80],
+        "visibility": visibility,
+        "app_json": app_json,
+        "blueprint_json": blueprint or None,
+        "tree_sha": tree,
+        "sig": _template_app_sig(app_json, blueprint or None, tree),
+        "owner_approval": visibility == "user" and _needs_owner(app_json),
+        "has_server": any(rel in SERVER_ENTRIES for rel, _ in files),
+        "requires_mcps": [str(n) for n in (req.get("mcps") or []) if isinstance(n, str)]
+        if isinstance(req, dict) else [],
+    }
+
+
+def _summarize_entry(entry_dir: Path, release: re.Pattern) -> dict:
+    """One app entry (``apps/<slug>/``): ``entry.json``, ``README.md`` and the
+    app in ``app/``. Its kind is part of what a consent names, so it is one
+    of two words; its version follows ``release``, the schema's pattern; the
+    platform's loader holds the rest of the schema."""
+    label = f"{ENTRIES_DIR}/{entry_dir.name}"
+    if entry_dir.is_symlink():
+        raise ValueError(f"{label} is a link")
+    entry = _read_json(entry_dir / "entry.json")
+    if not isinstance(entry, dict):
+        raise ValueError(f"{label}/entry.json must be an object")
+    if entry.get("slug") != entry_dir.name or not SLUG_REGEX.match(entry_dir.name):
+        raise ValueError(f"{label}/entry.json: slug must be the folder's name, 3-40 chars of [a-z0-9-]")
+    version = entry.get("version")
+    if not isinstance(version, str) or not release.fullmatch(version):
+        raise ValueError(f"{label}/entry.json: version must be a release (MAJOR.MINOR.PATCH)")
+    kind = entry.get("kind")
+    if kind not in ENTRY_KINDS:
+        raise ValueError(f"{label}/entry.json: kind must be agent (one for the team) or user (one for each member)")
+    if not (entry_dir / "README.md").is_file():
+        raise ValueError(f"{label}: README.md is missing")
+    app_dir = entry_dir / "app"
+    if app_dir.is_symlink() or not (app_dir / "app.json").is_file():
+        raise ValueError(f"{label}: app/app.json is missing")
+    app = _summarize_app_folder(app_dir, f"{label}/app", kind, owner=label, name=entry_dir.name)
+    out = {
+        "slug": entry_dir.name,
+        "version": version,
+        "kind": kind,
+        "description": str(entry.get("description") or app["app_json"].get("description") or ""),
+        "readme_url": f"./{label}/README.md",
+        "picture_url": f"./{label}/picture.png" if (entry_dir / "picture.png").is_file() else None,
+        "icon_url": f"./{label}/icon.png" if (entry_dir / "icon.png").is_file() else None,
+        "required_mcps": [{"name": n} for n in app.pop("requires_mcps")],
+        "category": entry.get("category", "productivity"),
+        "tags": entry.get("tags") or [],
+        "author": entry.get("author", "OtoDock"),
+        "author_url": entry.get("author_url", "https://github.com/OtoDock"),
+        "license": entry.get("license", "Apache-2.0"),
+        "deprecated": bool(entry.get("deprecated", False)),
+        **{k: v for k, v in app.items() if k != "visibility"},
+    }
+    for key in ("summary", "highlights", "platform_min_version"):
+        if entry.get(key):
+            out[key] = entry[key]
+    return out
+
+
+def _entries(schema_path: str) -> tuple[list[dict], re.Pattern | None]:
+    """The catalog's app entries, refused unless the platform's schema that
+    is handed describes them (a platform that cannot read them never
+    gets one), and that schema's release pattern (None without entries)."""
+    root = REPO_ROOT / ENTRIES_DIR
+    if (root / "agent.json").exists():
+        raise ValueError(f"a template may not be called {ENTRIES_DIR}: that folder holds the app entries")
+    folders = sorted(d for d in root.iterdir() if d.is_dir() and not d.name.startswith(".")) if root.is_dir() else []
+    if not folders:
+        return [], None
+    schema = _read_json(Path(schema_path)) if schema_path and Path(schema_path).is_file() else {}
+    if "appEntry" not in (schema.get("$defs") or {}):
+        raise ValueError(NEEDS_ENTRY_SCHEMA)
+    release = _release_regex(schema)
+    return [_summarize_entry(d, release) for d in folders], release
+
+
+# What a template's registry item lists of a named app: today's apps[] shape
+# (a 2.0.0 dialog keeps an item with an inline app_json), then the pin.
+NAMED_ITEM_KEYS = ("title", "app_json", "blueprint_json", "tree_sha", "sig", "owner_approval", "has_server")
+
+
+def _summarize_named(slug_dir: Path, entries: dict[str, dict], release: re.Pattern | None,
+                     taken: set[str]) -> list[dict]:
+    """The apps a template's ``apps.json`` names, each held to its pin: the
+    entry exists in this catalog and the pin is its current version,
+    signature and kind. ``taken`` holds the slugs already used on the agent
+    (one namespace with the carried apps). Each item carries
+    ``requires_mcps`` for the template to join, as a carried app does."""
+    p = slug_dir / "apps.json"
+    if not p.is_file():
+        return []
+    name_of = slug_dir.name
+    doc = _read_json(p)
+    if not isinstance(doc, dict):
+        raise ValueError(f"{name_of}: apps.json must be an object")
+    pins = doc.get("required") or []
+    if not isinstance(pins, list):
+        raise ValueError(f"{name_of}: apps.json 'required' must be a list")
+    out: list[dict] = []
+    for idx, raw in enumerate(pins):
+        label = f"{name_of}: apps.json required[{idx}]"
+        if not isinstance(raw, dict):
+            raise ValueError(f"{label} must be an object")
+        name, version, sig, kind = raw.get("name"), raw.get("version"), raw.get("sig"), raw.get("kind")
+        slug = raw.get("slug") or name
+        if not isinstance(name, str) or not SLUG_REGEX.fullmatch(name):
+            raise ValueError(f"{label}: name must be an entry's name, 3-40 chars of [a-z0-9-]")
+        if not isinstance(slug, str) or not SLUG_REGEX.fullmatch(slug):
+            raise ValueError(f"{label}: slug must be 3-40 chars of [a-z0-9-]")
+        if not isinstance(sig, str) or not SIG_REGEX.fullmatch(sig):
+            raise ValueError(f"{label}: sig must be 64 lowercase hex characters")
+        if kind not in ENTRY_KINDS:
+            raise ValueError(f"{label}: kind must be agent (one for the team) or user (one for each member)")
+        entry = entries.get(name)
+        if entry is None:
+            raise ValueError(f"{name_of}: apps.json names {name}, which is not an app entry of this catalog")
+        if not isinstance(version, str) or release is None or not release.fullmatch(version):
+            raise ValueError(f"{label}: version must be a release (MAJOR.MINOR.PATCH)")
+        if (version, sig, kind) != (entry["version"], entry["sig"], entry["kind"]):
+            raise ValueError(
+                f"{name_of}: apps.json: the pin of {name} is not the entry's current release. Pin version "
+                f"{entry['version']}, kind {entry['kind']} and sig {entry['sig']}.")
+        if slug in taken:
+            raise ValueError(f"{name_of}: apps.json: the slug {slug} is used by another app of this template")
+        taken.add(slug)
+        item = {"slug": slug, "visibility": kind, **{k: entry[k] for k in NAMED_ITEM_KEYS},
+                "entry": name, "version": version, "kind": kind,
+                "requires_mcps": [m["name"] for m in entry.get("required_mcps") or []]}
+        if "guide" in entry:
+            item["guide"] = entry["guide"]
+        if entry.get("platform_min_version"):
+            # The install holds the registry's floor for the app to its entry's.
+            item["platform_min_version"] = entry["platform_min_version"]
+        out.append(item)
+    return out
+
+
+def _app_floors(slug_dir: Path, floor: str, carried: list[dict], named: list[dict],
+                entries: dict[str, dict]) -> None:
+    """One form from 2.1: a template that names apps needs 2.1.0 and each
+    named entry's own floor, and a template from 2.1.0 carries no app."""
+    name_of = slug_dir.name
+    if named and _version_key(floor) < _version_key(NAMED_SINCE):
+        raise ValueError(f"{name_of}: a template that names apps needs platform_min_version {NAMED_SINCE} or later")
+    for a in named:
+        need = str(entries[a["entry"]].get("platform_min_version") or "")
+        if need and _version_key(floor) < _version_key(need):
+            raise ValueError(f"{name_of}: apps.json names {a['entry']}, which needs OtoDock {need}. "
+                             f"Raise platform_min_version to {need} or later.")
+    if carried and _version_key(floor) >= _version_key(NAMED_SINCE):
+        a = carried[0]
+        folder = "apps" if a["visibility"] == "agent" else "user-apps"
+        raise ValueError(f"{name_of}: {folder}/{a['slug']}: from {NAMED_SINCE} a template names its apps in "
+                         f"apps.json and carries none. Make the app an entry under {ENTRIES_DIR}/ and name it.")
 
 
 def _summarize_checks(slug_dir: Path) -> list[dict]:
@@ -299,8 +510,10 @@ def _require_persona_and_readme(slug_dir: Path, deprecated: bool) -> None:
         )
 
 
-def _summarize(slug_dir: Path) -> dict:
-    """Build one registry entry from one template directory."""
+def _summarize(slug_dir: Path, entries: dict[str, dict] | None = None,
+               release: re.Pattern | None = None) -> dict:
+    """Build one registry entry from one template directory; ``entries``
+    are the catalog's app entries by name, which its ``apps.json`` names."""
     agent_json = _validate_agent_json(slug_dir)
     required_mcps = _validate_mcps_json(slug_dir)
     required_skills = _validate_skills_json(slug_dir)
@@ -308,6 +521,11 @@ def _summarize(slug_dir: Path) -> dict:
         slug_dir, bool(agent_json.get("deprecated", False)),
     )
     apps = _summarize_apps(slug_dir)
+    named = _summarize_named(slug_dir, entries or {}, release, {a["slug"] for a in apps})
+    _app_floors(slug_dir, str(agent_json.get("platform_min_version", "0.4.0")), apps, named, entries or {})
+    apps += named
+    if len(apps) > MAX_APPS:
+        raise ValueError(f"{slug_dir.name}: at most {MAX_APPS} apps per template")
     checks = _summarize_checks(slug_dir)
     # An app's own MCP needs join the template's, as the installer's
     # cascade sees them (COMMUNITY-AGENTS-REGISTRY.md).
@@ -359,17 +577,23 @@ def _summarize(slug_dir: Path) -> dict:
     }
 
 
-def build_registry() -> dict:
+def build_registry(schema_path: str = "") -> dict:
     agents = []
+    try:
+        apps, release = _entries(schema_path)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+    by_name = {e["slug"]: e for e in apps}
     for child in sorted(REPO_ROOT.iterdir()):
         if not child.is_dir():
             continue
-        if child.name in (".git", ".github", "scripts", "node_modules", "venv"):
+        if child.name in (".git", ".github", "scripts", "node_modules", "venv", ENTRIES_DIR):
             continue
         if not (child / "agent.json").is_file():
             continue
         try:
-            agents.append(_summarize(child))
+            agents.append(_summarize(child, by_name, release))
         except ValueError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             sys.exit(2)
@@ -378,6 +602,7 @@ def build_registry() -> dict:
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "platform_min_version": "0.4.0",
         "agents": agents,
+        "apps": apps,
     }
 
 
@@ -479,9 +704,13 @@ def main() -> int:
     parser.add_argument("--ci", metavar="EVENT", help="The rule of validate.yml for a GitHub event.")
     parser.add_argument("--repository", metavar="OWNER/NAME", help="With --ci: the repository it runs in.")
     parser.add_argument("--against", metavar="REV", help="With --ci: the base revision.")
+    parser.add_argument(
+        "--schema", default=os.environ.get("OTODOCK_TEMPLATE_SCHEMA", ""),
+        help="The platform's template schema; app entries need one that describes them",
+    )
     args = parser.parse_args()
 
-    registry = build_registry()
+    registry = build_registry(args.schema)
 
     if args.ci and args.repository == PUBLIC_REPO:
         return _public_ci(args.ci, args.against, registry)

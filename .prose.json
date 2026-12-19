@@ -1,7 +1,7 @@
 {
   "_comment": "The files of this catalog written for people, read by the writing check of the OtoDock repository (scripts/prose/prose_check.py there, whose WRITING.md is the rules page). A markdown file no group claims and no entry excludes fails the check.",
   "groups": [
-    {"name": "reader", "use": "reader", "release_floor": true, "files": ["README.md", "SECURITY.md", "*/README.md"]},
+    {"name": "reader", "use": "reader", "release_floor": true, "files": ["README.md", "SECURITY.md", "*/README.md", "apps/*/README.md"]},
     {"name": "developer", "use": "developer", "files": [".github/PULL_REQUEST_TEMPLATE.md"]},
     {"name": "contributing", "use": "developer", "files": ["CONTRIBUTING.md"],
      "skip": {"version": "it names the release that reads each manifest field"}},
@@ -25,6 +25,7 @@
     "*/context/**": "context the agent loads",
     "*/apps/**": "an app's own files, which the agent and the app read",
     "*/user-apps/**": "an app's own files, which the agent and the app read",
+    "apps/*/app/**": "an app entry's own files, which the agent and the app read",
     "*/checks/**": "a check's own files, which the check reads",
     "*/skills/**": "an agent loads these skills",
     "CODE_OF_CONDUCT.md": "the Contributor Covenant, as its authors wrote it"

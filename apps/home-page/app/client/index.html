@@ -155,9 +155,10 @@
     return night && (c === 0 || c === 1) ? ["🌙", w[1]] : w;
   };
 
-  // Title, body, icon, and the MCPs the card relies on (named in app.json's
-  // requires.mcps): setup.status grades each, and a card whose tool is
-  // missing greys out with the fix under it. The last card names none.
+  // The Personal Assistant's welcome: title, body, icon, and the tools the card
+  // relies on (named on app.json's setup action, its "mcps"): setup.status
+  // grades each, and a card whose tool is not ready greys out with the fix
+  // under it. The last card names none.
   var CAPS = [
     ["Reminders and schedules", "Tell it what to remember and it reminds you. It also runs whatever you put on a schedule.",
      '<path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/>', ["schedules-mcp", "notifications-mcp"]],
@@ -184,7 +185,9 @@
     $("foot").textContent = "Ask " + who() + " to change this page.";
   }
 
-  // The first missing tool of a card, or null when every one is ready.
+  // The first tool of a card that is not ready, or null when every one is. A
+  // tool with no entry in the answer is unknown and never greys a card: an
+  // OtoDock before 2.1 grades none of the setup action's tools.
   function capState(c) {
     var names = c[3] || [];
     if (!S.mcps || !names.length) return null;
@@ -193,6 +196,15 @@
       if (st && st.fix && st.fix !== "none") return st;
     }
     return null;
+  }
+
+  // The welcome is the Personal Assistant's onboarding, so it shows only on an
+  // agent made from the community catalog's Personal Assistant, whatever the
+  // app's own name there. On any other agent the person's setup is that
+  // agent's own. An answer without the template (an older OtoDock) shows none.
+  function onAssistant(st) {
+    var t = (st && st.template) || {};
+    return t.source === "community" && t.slug === "personal-assistant";
   }
 
   // ---------- server ----------
@@ -506,6 +518,9 @@
 
   // ---------- the setup ----------
   $("w-setup").onclick = async function () {
+    // The button lives in the welcome, which shows only on the Personal
+    // Assistant: anywhere else nothing here ends an agent's setup.
+    if (S.mode !== "welcome") return;
     var b = this, err = $("w-err");
     b.disabled = true;
     b.textContent = "Setting up…";
@@ -585,12 +600,12 @@
       S.mcps = status.mcps && typeof status.mcps === "object" ? status.mcps : null;
       nameAgent();
     }
-    if (status && status.user === "pending") showWelcome(); else showHome(false);
+    if (status && status.user === "pending" && onAssistant(status)) showWelcome(); else showHome(false);
     try {
       var me = await otodock.platform("viewer.me");
       if (me && me.name) { S.viewer = me; greet(); }
     } catch (e) { /* a link viewer: the server's name will do */ }
-    watchSetup();
+    if (S.mode === "welcome") watchSetup();
     await warm;
     live();
   }

@@ -11,9 +11,9 @@ disappears from their context.
    If not, offer to request the Camoufox browser from the community catalog
    so you can browse and research the web for them — you can browse and
    request it via your own tools; a platform admin approves the request.
-3. **A personal homepage.** On OtoDock 1.7 and later a Home app is pinned
-   for this user (`list_apps` shows a per-user app with the slug `home`; the
-   Home app note in your context says how it works). It already shows the
+3. **A personal homepage.** A Home app is pinned for this user (`list_apps`
+   shows a per-user app with the slug `home`; `describe_app` gives its
+   guide, which says how it works). It already shows the
    weather and their to-dos and may have walked them through this welcome:
    ask for their city only if the app has none, and set it through the app.
    If there is no Home app, offer to build a pinned personal dashboard

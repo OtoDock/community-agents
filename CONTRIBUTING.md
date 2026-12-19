@@ -17,6 +17,7 @@ Optional files seed scheduled tasks, webhook triggers, scheduled notifications a
 ├── agent.md                # required — the persona (becomes config/agent.md)
 ├── prompt.md               # required for now — byte-identical copy of agent.md (pre-1.4 platforms read this name)
 ├── skills.json             # optional — standalone skill packages: {"required": [{"name", "skills"?}]}
+├── apps.json               # optional (platform 2.1+) — the catalog's app entries it names: {"required": [{"name", "version", "sig", "kind", "slug"?}]}
 ├── mcps.json               # required — required MCPs (with optional skill lists)
 ├── README.md               # required — shown in the Browse Agents detail dialog
 ├── tasks.json              # optional — scheduled tasks (cron / interval)
@@ -291,6 +292,51 @@ The consent is recorded with the signatures the registry carries, so what a memb
 
 **Write the template's prose conditionally.** A platform before 1.7 ignores these folders (its loader drops unknown files) and still installs the template. So `platform_min_version` need not rise for an app alone. But then the persona and the setup guides must not promise the app unconditionally: say "on OtoDock 1.7 or later" where they mention it. The README names no version, because such a line goes stale. Raise `platform_min_version` to `1.7.0` instead when the agent makes no sense without the app.
 
+## An app on its own: `apps/<slug>/` at the top (platform 2.1+)
+
+An app can be an entry of its own, beside the templates. A manager adds it to an agent they manage from Browse Community. The folder holds the catalog's words for the app and the app itself:
+
+```
+apps/hiring-board/
+├── entry.json                 # slug, version, kind, summary
+├── README.md                  # the detail dialog
+├── picture.png                # optional — the store card's picture, 512 KB at most
+└── app/                       # the app, as a template's apps/<slug>/ holds it
+    ├── app.json
+    ├── blueprint.json         # optional
+    ├── GUIDE.md               # optional — what the agent should know about the app, 4 KB at most
+    ├── client/index.html
+    └── server/index.ts        # optional
+```
+
+`entry.json` names the entry's `slug`, which is the folder's name, and its `version`. Its `kind` is `agent` for one copy for the team, or `user` for one copy for each member. The kind is part of what a manager approves, so a published entry never changes it. Give a new kind a new entry. `summary`, `highlights`, `category`, `tags`, `author` and `platform_min_version` work as in `agent.json`.
+
+The signature covers `app/` alone, as it covers a template's app folder. Bump `version` whenever `app/` changes.
+
+`app/GUIDE.md` is the guide the app brings for the agent. In a few plain sentences, say what the app shows and what its buttons do. Then say what the agent does when asked about it.
+
+The registry carries the guide's text. The generator refuses a guide larger than 4 KB or one that is not UTF-8 text. The signature covers it too, so a new guide is a new version.
+
+The generator refuses an entry until it is handed a platform schema that describes entries. Run it with `--schema` and the platform's `mcps/agent-template.schema.json`. No template may be called `apps`.
+
+## `apps.json`: the apps a template names (platform 2.1+)
+
+From 2.1 a template names its apps and carries no copy of them. Each app is an entry of this catalog, as the section above describes. `apps.json` pins each one:
+
+```json
+{"required": [
+  {"name": "hiring-board", "version": "1.0.0", "sig": "cc500389…", "kind": "agent", "slug": "hiring"}
+]}
+```
+
+`name` is the entry's folder under `apps/`. `version`, `sig` and `kind` are the entry's current release, signature and kind. Run `python3 scripts/generate-registry.py --validate`. It refuses a stale pin and names the three to copy.
+
+`slug` is the app's name on the agent. Leave it out and the agent takes the entry's name. A template has four apps at most.
+
+A manager approves the pin when they install the agent. OtoDock refuses to install an entry whose folder no longer gives it. So the generator refuses a pin that is not the entry's current release. A new release of an entry needs a new pin in every template that names it. Change them in the same pull request.
+
+A template that names apps sets `platform_min_version` to `2.1.0` or later, and to at least each named entry's own `platform_min_version`. From `2.1.0` a template carries no app in `apps/` or `user-apps/`. Make the app an entry and name it instead. A template below `2.1.0` still carries its apps, for the installs that came before.
+
 ## `checks/` (optional, platform 1.7+)
 
 Ship the **checks** the agent runs on its own work. They are the documents `set_check` takes, one folder per check, named after it:
@@ -339,7 +385,7 @@ Anything in this folder is copied recursively to the new agent's `config/context
 1. Slug + folder name match.
 2. `version` matches between manifest and (if shipped) any change-history.
 3. Every MCP in `mcps.json` uses the **canonical name**: the `manifest.json::name` field, not the folder name. It exists in [OtoDock/community-mcps](https://github.com/OtoDock/community-mcps) OR is a platform-bundled custom MCP (see "Bundled custom MCPs available to every template" above). See the "MCP name vs folder name" gotcha above.
-4. Run `python3 scripts/generate-registry.py --validate` to check your template. Leave `registry.json` out of the PR: a publish writes it. The registry carries each app's and check's signature, which is what an installer consents to.
+4. Run `python3 scripts/generate-registry.py --validate` to check your template. Leave `registry.json` out of the PR: a publish writes it. The registry carries each app's and check's signature, which is what an installer consents to. A template's `apps.json` pins each entry's current release.
 5. README explains what the agent does, what setup is needed, who would use it.
 6. A template that ships `apps/`, `user-apps/` or `checks/` was tried on a 1.7 platform. It was installed from a local catalog, the apps approved and opened, and a second member attached and given their copy.
 

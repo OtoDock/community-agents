@@ -20,17 +20,17 @@ permissions:
   contents: read
 
 env:
-  SCHEMA_URL: https://raw.githubusercontent.com/OtoDock/oto-dock/v2.0.0/mcps/agent-template.schema.json
-  SCHEMA_SHA256: c7541c18225a9753d7f80f367110927a0f765b66c8dbf2bbb4349fb256b5f5df
-  DEPARTMENT_SCHEMA_URL: https://raw.githubusercontent.com/OtoDock/oto-dock/v2.0.0/mcps/department.schema.json
-  DEPARTMENT_SCHEMA_SHA256: 04d29ac6b6e8c9704acbe0423797a07f614036ce2b2f32c3986eb43521ab4889
+  SCHEMA_URL: https://raw.githubusercontent.com/OtoDock/oto-dock/v2.1.0/mcps/agent-template.schema.json
+  SCHEMA_SHA256: 7d3bbd78249159e08c3033766d687e1ddb9ec3e35636e0bd5ccd2541ff38c092
+  DEPARTMENT_SCHEMA_URL: https://raw.githubusercontent.com/OtoDock/oto-dock/v2.1.0/mcps/department.schema.json
+  DEPARTMENT_SCHEMA_SHA256: aba0043706b60fb4eacb66b9c525b803fc1fcede2d7ae331e33df3bb9b66c7ec
   # The writing check of OtoDock/oto-dock (its WRITING.md is the rules page):
   # the check's two files at a full commit of that repository's main, each
   # checked against its sha256. The platform's release gate reports a pin
   # that lags.
-  PROSE_URL: https://raw.githubusercontent.com/OtoDock/oto-dock/e67d0240025401f34906a01c5f59ad97a1e997a2/scripts/prose
-  PROSE_CHECK_SHA256: f3ba0196f6f4ac2e6b726e5da969b0e9a4bb28e364cf287fd945da587d85af76
-  PROSE_RULES_SHA256: ee3c9dcf5e649f0df20e1d0d39e22377b95f923398eb697b3ea8f6528957efd0
+  PROSE_URL: https://raw.githubusercontent.com/OtoDock/oto-dock/e85e09ed32131168554e8c4bf1c4086a88f0b7a0/scripts/prose
+  PROSE_CHECK_SHA256: cb52fc8ce9f51f0c90dfcf2071b6fc011dfa678dcba5a22dee86a1099eacb2c8
+  PROSE_RULES_SHA256: c003ff0fb26ff1183c30f69e2a632222a1f7e8a8b0a0eecc9dcc71c217dbbc56
 
 jobs:
   validate:
@@ -43,6 +43,16 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
+      - name: The platform's template schema
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/agent-template.schema.json" "$SCHEMA_URL"
+          echo "$SCHEMA_SHA256  $RUNNER_TEMP/agent-template.schema.json" | sha256sum -c -
+          echo "OTODOCK_TEMPLATE_SCHEMA=$RUNNER_TEMP/agent-template.schema.json" >> "$GITHUB_ENV"
+          curl -fsSLo "$RUNNER_TEMP/department.schema.json" "$DEPARTMENT_SCHEMA_URL"
+          echo "$DEPARTMENT_SCHEMA_SHA256  $RUNNER_TEMP/department.schema.json" | sha256sum -c -
+          echo "OTODOCK_DEPARTMENT_SCHEMA=$RUNNER_TEMP/department.schema.json" >> "$GITHUB_ENV"
+      # After the schema: an app entry needs a schema that describes entries,
+      # so the catalog refuses one until the pin names a platform that reads them.
       - name: Check registry is up to date
         # In the public catalog a publish writes registry.json and signs it:
         # a pull request leaves it as its base had it, and a push to main
@@ -57,14 +67,9 @@ jobs:
           if [ "$EVENT_NAME" = pull_request ]; then base="origin/$BASE_REF"; else base="$BEFORE"; fi
           git rev-parse -q --verify "$base^{commit}" >/dev/null 2>&1 || base=""
           python3 scripts/generate-registry.py --ci "$EVENT_NAME" --repository "$REPOSITORY" ${base:+--against "$base"}
-      - name: The platform's template schema
-        run: |
-          curl -fsSLo "$RUNNER_TEMP/agent-template.schema.json" "$SCHEMA_URL"
-          echo "$SCHEMA_SHA256  $RUNNER_TEMP/agent-template.schema.json" | sha256sum -c -
-          echo "OTODOCK_TEMPLATE_SCHEMA=$RUNNER_TEMP/agent-template.schema.json" >> "$GITHUB_ENV"
-          curl -fsSLo "$RUNNER_TEMP/department.schema.json" "$DEPARTMENT_SCHEMA_URL"
-          echo "$DEPARTMENT_SCHEMA_SHA256  $RUNNER_TEMP/department.schema.json" | sha256sum -c -
-          echo "OTODOCK_DEPARTMENT_SCHEMA=$RUNNER_TEMP/department.schema.json" >> "$GITHUB_ENV"
+      # A template's apps.json (the catalog apps it names) is one of the
+      # documents the schema reads. A schema that does not read it would pass
+      # it unread, so the step refuses it as it refuses an entry.
       - name: Every template follows the schema
         run: |
           python3 -m pip install -q "jsonschema==4.26.0"
@@ -104,10 +109,42 @@ jobs:
               for entry in entries(folder):
                   if not entry.name.startswith(".") and entry.name not in named and entry.is_file(follow_symlinks=False):
                       document[entry.name] = True
+              if "apps.json" in document and "apps.json" not in named:
+                  print(f"{folder.name}: apps.json: a template that names apps needs the 2.1 schema"); bad += 1
               for e in sorted(validator.iter_errors(document), key=lambda e: [str(p) for p in e.absolute_path]):
                   where = "/".join(str(p) for p in e.absolute_path) or "(document)"
                   print(f"{folder.name}: {where}: {e.message}"); bad += 1
           print(f"{len(folders)} template(s), {bad} problem(s)")
+          sys.exit(1 if bad else 0)
+          PY
+      - name: Every app entry follows the schema
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, sys
+          from jsonschema import Draft202012Validator
+          schema = json.loads(pathlib.Path(os.environ["OTODOCK_TEMPLATE_SCHEMA"]).read_text(encoding="utf-8"))
+          folders = sorted(p.parent for p in pathlib.Path("apps").glob("*/entry.json"))
+          entry = (schema.get("$defs") or {}).get("appEntry")
+          if folders and entry is None:
+              print("App entries need the 2.1 schema."); sys.exit(1)
+          bad = 0
+          for folder in folders:
+              document = {}
+              for rel in entry.get("x-otodock-documents") or []:
+                  path = folder / rel
+                  if path.is_file() and not path.is_symlink():
+                      try:
+                          document[rel] = json.loads(path.read_text(encoding="utf-8"))
+                      except ValueError as exc:
+                          print(f"apps/{folder.name}: invalid JSON in {rel}: {exc}"); bad += 1
+              for item in sorted(os.scandir(folder), key=lambda e: e.name):
+                  if not item.name.startswith(".") and item.is_file(follow_symlinks=False) and item.name not in document:
+                      document[item.name] = True
+              validator = Draft202012Validator({"$defs": schema["$defs"], "$ref": "#/$defs/appEntry"})
+              for e in sorted(validator.iter_errors(document), key=lambda e: [str(p) for p in e.absolute_path]):
+                  where = "/".join(str(p) for p in e.absolute_path) or "(document)"
+                  print(f"apps/{folder.name}: {where}: {e.message}"); bad += 1
+          print(f"{len(folders)} app entr{'y' if len(folders) == 1 else 'ies'}, {bad} problem(s)")
           sys.exit(1 if bad else 0)
           PY
       - name: Every department set follows the schema

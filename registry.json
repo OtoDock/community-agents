@@ -14,6 +14,14 @@
               {
                 "id": "setup",
                 "label": "Setup state",
+                "mcps": [
+                  "schedules-mcp",
+                  "notifications-mcp",
+                  "file-tools",
+                  "memory-mcp",
+                  "meetings-mcp",
+                  "triggers-mcp"
+                ],
                 "method": "setup.status",
                 "type": "platform"
               },
@@ -34,26 +42,19 @@
               "api.open-meteo.com",
               "geocoding-api.open-meteo.com"
             ],
-            "requires": {
-              "mcps": [
-                "schedules-mcp",
-                "notifications-mcp",
-                "file-tools",
-                "memory-mcp",
-                "meetings-mcp",
-                "triggers-mcp",
-                "mcps-mcp"
-              ]
-            },
             "title": "Home"
           },
           "blueprint_json": null,
+          "entry": "home-page",
+          "guide": "Home is each person's own page: the weather for their city on top, their to-do list below.\nOn an agent made from the catalog's Personal Assistant, while the person still has a personal setup to finish, the page first shows a welcome, and its Set up button finishes that setup.\nA card of that welcome greys out, with what would fix it, when its tool is off or not connected for the person.\nOn any other agent it shows the page alone and never touches that agent's setup.\nThis guide replaces any older Home note in your context: where the two differ, follow this one.\n\nThe app keeps the city with its coordinates and time zone, the units and the to-dos.\nNever keep a second copy of any of that in memory. Read the app when you need it, and write the app when the person asks for a change.\n\"Change my city to Lisbon\", \"add milk to my list\" and \"tick off the dentist\" are all changes to the app.\n\nReach the person's own copy with the session token you already hold:\n\n1. `list_apps` gives the per-user app titled Home and its id. Its slug is usually `home` on the Personal Assistant and `home-page` elsewhere. When two apps are titled Home, ask the person which one they mean.\n2. Every call is `$PROXY_URL/v1/apps/<id>/api/<route>` with `-H \"Authorization: Bearer $PROXY_API_KEY\" -H 'content-type: application/json'`.\n3. Find a city: `GET geocode?q=Lisbon` answers `{results: [{name, admin1, country, lat, lon, tz}]}`. Ask when two match.\n4. Set it: `PUT settings` with `{\"city\": \"Lisbon, Portugal\", \"lat\": 38.72, \"lon\": -9.14, \"tz\": \"Europe/Lisbon\"}`. `units` takes `celsius` or `fahrenheit`.\n5. To-dos: `GET todos`, `POST todos` with `{\"text\": \"...\"}`, `PATCH todos/<todo id>` with `{\"done\": true}`, `{\"text\": \"...\"}` or `{\"position\": 0}`, and `DELETE todos/<todo id>`.\n\nThe page updates by itself. You reach only the copy of the person you act for, never another person's.\nThe person can also ask you to change the page itself. That is a normal app change: the folder is their `workspace/apps/<slug>/`. Deploy it with `deploy_app`, and tell them the new release waits for their approval on the app's card.\n",
           "has_server": true,
+          "kind": "user",
           "owner_approval": false,
-          "sig": "42809c543d4eb24aade08dc8fe6da93d93ab7f8792185f20b48ce6e3056a33bb",
+          "sig": "d41bf1f1be5fb2810be4787fd420a65b0bd36b67be024a0d5e479cc97eccee22",
           "slug": "home",
           "title": "Home",
-          "tree_sha": "6dec4ef669a4332cefd39a761972f538b373020a7b3048e1c5668828db5f1650",
+          "tree_sha": "5cc3acd31572e1bc205f03bbb8b11d9628e9c92dd24e2357697a2cd950eda44f",
+          "version": "1.1.0",
           "visibility": "user"
         }
       ],
@@ -68,10 +69,10 @@
       "deprecation_note": null,
       "description": "Your everyday assistant, ready out of the box. It handles your schedule and reminders, writes and reads office documents, manages files, remembers what matters to you, runs webhook automations and can meet with other assistants. You can also add more tools from the community catalog or create your own apps.",
       "display_name": "Personal Assistant",
-      "files_sha256": "c25b7460c60eec22068a3657d2d8778cf2b06860afaa1ac221f2cd48120769b0",
+      "files_sha256": "63807d761a96082988aee916900181e3c8c756129414303c1482c37f22224d5d",
       "has_apps": false,
       "has_checks": false,
-      "has_context": true,
+      "has_context": false,
       "has_notifications": true,
       "has_setup": false,
       "has_tasks": false,
@@ -82,7 +83,7 @@
       "license": "Apache-2.0",
       "long_description_url": "./personal-assistant/README.md",
       "manifest_url": "./personal-assistant/agent.json",
-      "platform_min_version": "1.4.0",
+      "platform_min_version": "2.1.0",
       "readme_url": "./personal-assistant/README.md",
       "required_mcps": [
         {
@@ -122,16 +123,88 @@
         "memory",
         "meetings"
       ],
-      "version": "3.1.2"
+      "version": "3.2.0"
+    }
+  ],
+  "apps": [
+    {
+      "app_json": {
+        "actions": [
+          {
+            "id": "me",
+            "label": "Who is viewing",
+            "method": "viewer.me",
+            "type": "platform"
+          },
+          {
+            "id": "setup",
+            "label": "Setup state",
+            "mcps": [
+              "schedules-mcp",
+              "notifications-mcp",
+              "file-tools",
+              "memory-mcp",
+              "meetings-mcp",
+              "triggers-mcp"
+            ],
+            "method": "setup.status",
+            "type": "platform"
+          },
+          {
+            "id": "done",
+            "label": "Finish setup",
+            "method": "setup.complete",
+            "type": "platform"
+          },
+          {
+            "feed": "file_changes",
+            "id": "files",
+            "label": "Setup completed in a chat",
+            "type": "data_feed"
+          }
+        ],
+        "egress": [
+          "api.open-meteo.com",
+          "geocoding-api.open-meteo.com"
+        ],
+        "title": "Home"
+      },
+      "author": "OtoDock",
+      "author_url": "https://github.com/OtoDock",
+      "blueprint_json": null,
+      "category": "productivity",
+      "deprecated": false,
+      "description": "A page of your own, with the weather for your city on top.\nYour to-do list sits below it.\nAsk the agent to change the city or the list.\nEach person has their own page and their own list.",
+      "files_sha256": "1cc66032ab02df66b821c585dd132db6c2feb16859b70b36b717f231a1dc689a",
+      "guide": "Home is each person's own page: the weather for their city on top, their to-do list below.\nOn an agent made from the catalog's Personal Assistant, while the person still has a personal setup to finish, the page first shows a welcome, and its Set up button finishes that setup.\nA card of that welcome greys out, with what would fix it, when its tool is off or not connected for the person.\nOn any other agent it shows the page alone and never touches that agent's setup.\nThis guide replaces any older Home note in your context: where the two differ, follow this one.\n\nThe app keeps the city with its coordinates and time zone, the units and the to-dos.\nNever keep a second copy of any of that in memory. Read the app when you need it, and write the app when the person asks for a change.\n\"Change my city to Lisbon\", \"add milk to my list\" and \"tick off the dentist\" are all changes to the app.\n\nReach the person's own copy with the session token you already hold:\n\n1. `list_apps` gives the per-user app titled Home and its id. Its slug is usually `home` on the Personal Assistant and `home-page` elsewhere. When two apps are titled Home, ask the person which one they mean.\n2. Every call is `$PROXY_URL/v1/apps/<id>/api/<route>` with `-H \"Authorization: Bearer $PROXY_API_KEY\" -H 'content-type: application/json'`.\n3. Find a city: `GET geocode?q=Lisbon` answers `{results: [{name, admin1, country, lat, lon, tz}]}`. Ask when two match.\n4. Set it: `PUT settings` with `{\"city\": \"Lisbon, Portugal\", \"lat\": 38.72, \"lon\": -9.14, \"tz\": \"Europe/Lisbon\"}`. `units` takes `celsius` or `fahrenheit`.\n5. To-dos: `GET todos`, `POST todos` with `{\"text\": \"...\"}`, `PATCH todos/<todo id>` with `{\"done\": true}`, `{\"text\": \"...\"}` or `{\"position\": 0}`, and `DELETE todos/<todo id>`.\n\nThe page updates by itself. You reach only the copy of the person you act for, never another person's.\nThe person can also ask you to change the page itself. That is a normal app change: the folder is their `workspace/apps/<slug>/`. Deploy it with `deploy_app`, and tell them the new release waits for their approval on the app's card.\n",
+      "has_server": true,
+      "icon_url": "./apps/home-page/icon.png",
+      "kind": "user",
+      "license": "Apache-2.0",
+      "owner_approval": false,
+      "picture_url": null,
+      "readme_url": "./apps/home-page/README.md",
+      "required_mcps": [],
+      "sig": "d41bf1f1be5fb2810be4787fd420a65b0bd36b67be024a0d5e479cc97eccee22",
+      "slug": "home-page",
+      "summary": "A page of your own, with the weather for your city and your to-do list.",
+      "tags": [
+        "home",
+        "weather",
+        "to-do"
+      ],
+      "title": "Home",
+      "tree_sha": "5cc3acd31572e1bc205f03bbb8b11d9628e9c92dd24e2357697a2cd950eda44f",
+      "version": "1.1.0"
     }
   ],
   "catalog": "agents",
   "platform_min_version": "0.4.0",
   "registry_version": "1",
-  "sequence": 1,
+  "sequence": 2,
   "signature": {
-    "ed25519": "ArL9YttbuL2O5DKGRmbygZmSqX9NkUsHotwVctyK8GFsojh1xG7CL8YScOUGxJ7vAZ3rJOhcssUYECRopFTICw",
+    "ed25519": "6x8vNM9qH9m6XYe9xtytlkSt8RgXPEy3Gwsb_SonWm-5FqiHKrr97frRCG7VK68wc-DeZB0XfmxX101L1ukQDw",
     "key_id": "a1a010f0d9aa64fe"
   },
-  "updated_at": "2026-12-16T09:28:48Z"
+  "updated_at": "2026-12-19T18:08:59Z"
 }

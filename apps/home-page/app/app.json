@@ -4,17 +4,6 @@
     "api.open-meteo.com",
     "geocoding-api.open-meteo.com"
   ],
-  "requires": {
-    "mcps": [
-      "schedules-mcp",
-      "notifications-mcp",
-      "file-tools",
-      "memory-mcp",
-      "meetings-mcp",
-      "triggers-mcp",
-      "mcps-mcp"
-    ]
-  },
   "actions": [
     {
       "id": "me",
@@ -26,7 +15,15 @@
       "id": "setup",
       "label": "Setup state",
       "type": "platform",
-      "method": "setup.status"
+      "method": "setup.status",
+      "mcps": [
+        "schedules-mcp",
+        "notifications-mcp",
+        "file-tools",
+        "memory-mcp",
+        "meetings-mcp",
+        "triggers-mcp"
+      ]
     },
     {
       "id": "done",

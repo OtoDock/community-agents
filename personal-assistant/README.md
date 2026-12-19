@@ -11,8 +11,9 @@ capability. The agent itself can browse the catalog and request tools.
 Ships with a short per-user onboarding (`user-setup.md`) that each new user
 completes in their first chat.
 
-It also ships a personal **Home** app (`user-apps/home/`). It is one page
-per user, with the weather for their city and their to-do list.
+It also comes with the personal **Home** app, which is an app of its own in
+this catalog (`apps/home-page/`). It is one page per user, with the weather
+for their city and their to-do list.
 
 The app welcomes each user on their first visit, and its "Set up" button
 completes their onboarding without a chat. The assistant can change the city

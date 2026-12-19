@@ -4,7 +4,7 @@
   "display_name": "Personal Assistant",
   "description": "Your everyday assistant, ready out of the box. It handles your schedule and reminders, writes and reads office documents, manages files, remembers what matters to you, runs webhook automations and can meet with other assistants. You can also add more tools from the community catalog or create your own apps.",
   "color": "#10B981",
-  "version": "3.1.2",
+  "version": "3.2.0",
   "internal": false,
   "collaborative": false,
   "default_scope": "user",
@@ -23,5 +23,5 @@
     "enabled": true,
     "role": "viewer"
   },
-  "platform_min_version": "1.4.0"
+  "platform_min_version": "2.1.0"
 }
